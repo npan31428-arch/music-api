@@ -13,6 +13,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from mutagen.mp4 import MP4, MP4Cover
 
+# SaavnAPI इम्पोर्ट यहाँ जोड़ा गया है
+from SaavnAPI import SaavnAPI
+
 app = FastAPI(title="Apple Music Mobile API")
 
 app.add_middleware(
@@ -22,7 +25,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-UPSTREAM = "https://music-downoader-api.froxtdevil.workers.dev/search"
 DB_PATH = "apple_music.db"
 SESSION_DAYS = 30
 
@@ -172,14 +174,39 @@ class SyncBody(BaseModel):
 
 
 # ==========================================================
-# SEARCH / DOWNLOAD  (unchanged)
+# SEARCH / DOWNLOAD (UPDATED WITH SAAVNAPI)
 # ==========================================================
 @app.get("/api/search")
 def search(song: str = Query(...)):
     try:
-        r = requests.get(UPSTREAM, params={"song": song}, timeout=30)
-        r.raise_for_status()
-        return r.json()
+        saavn = SaavnAPI()
+        results = saavn.search_songs(song)
+        
+        formatted_results = []
+        for track in results:
+            # इमेज और डाउनलोड लिंक को सेफ तरीके से एक्सट्रैक्ट करना
+            image_data = track.get("image", "")
+            if isinstance(image_data, list):
+                image_url = image_data[-1].get("url", "") if image_data else ""
+            else:
+                image_url = image_data
+
+            dl_urls = track.get("downloadUrl", [])
+            url_320 = dl_urls[-1].get("url", "") if dl_urls and isinstance(dl_urls, list) else ""
+            url_160 = dl_urls[0].get("url", "") if dl_urls and isinstance(dl_urls, list) else ""
+
+            formatted_results.append({
+                "id": track.get("id", ""),
+                "title": track.get("name", "Unknown Title"),
+                "subtitle": track.get("primaryArtists", "Unknown Artist"),
+                "image": image_url,
+                "download_urls": {
+                    "320": url_320,
+                    "160": url_160
+                }
+            })
+        
+        return {"results": formatted_results}
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Upstream error: {e}")
 
